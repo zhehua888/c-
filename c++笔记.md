@@ -3190,9 +3190,265 @@ int main()
 
 #### 5.智能指针的删除器：
 
+智能指针的删除器是用来保证智能指针能正确删除资源，就像有些指针指向的是一个数组，有些指针指向的是单个数据，而有些指针指向的是一个文件，它们的 delete 方式都是不同的
+
+不太好，太冗余了
+
+```c++
+#include <iostream>
+#include <memory>
+using namespace std;
+
+template<class T>
+class MyDelete 
+{
+public:
+    void operator()(T *ptr) const
+    {
+        cout<<1<<endl;
+        delete []ptr;
+    }
+};
+
+template<class T>
+class MyDeleteFile 
+{
+public:
+    void operator()(T *ptr) const
+    {
+        cout<<2<<endl;
+        fclose(ptr);
+    }
+};
+
+int main()
+{
+    unique_ptr<int , MyDelete<int>> ptr1(new int[100]);
+    unique_ptr<FILE , MyDeleteFile<FILE>> ptr2(fopen("data.txt" , "w"));
+    return 0;
+}
+```
+
+lambda表达式:
+
+```c++
+#include <iostream>
+#include <memory>
+#include <functional>
+using namespace std;
+
+int main()
+{
+    unique_ptr<int , function<void(int*)>> ptr1(new int[100]
+    , [](int *p)->void{
+        cout<<1<<endl;
+        delete[]p;
+        }
+    );
+
+    unique_ptr<FILE , function<void(FILE*)>> ptr2(fopen("data.txt" , "w")
+    , [](FILE *p)->void{
+        cout<<2<<endl;
+        fclose(p);
+        }
+    );
+    return 0;
+}
+```
+
+#### 3.functional的应用：
+
+Function 这个类型就是可以把见过的函数类型保存起来
+
+它与那个函数指针的区别就是，它不只局限于普通的函数，还有一些类的函数
+
+1. **普通全局函数**
+2. **类的非静态成员函数**
+3. **类的静态成员函数**
+4. **函数对象（仿函数）**：就是重载了 `operator()` 的类的实例。
+5. **Lambda 表达式**（现代 C++ 最常用的）。
+
+```c++
+#include <iostream>
+#include <memory>
+#include <vector>
+#include <algorithm>
+#include <ctime>
+#include <functional>
+#include <string>
+using namespace std;
+
+void hello1()
+{
+    cout<<"hello c++"<<endl;
+}
+
+void hello2(string str)
+{
+    cout<<str<<endl;
+}
+
+class Test
+{
+public:
+    void hello(string str)
+    {
+        cout<<str<<endl;
+    }
+};
+
+int main()
+{
+
+    function<void()> fun1 = hello1;
+    fun1();
+
+    function<void(string)> fun2 = hello2;
+    fun2("hello java");
+
+    function<int(int , int)> fun3 = [](int a ,int b)->int{
+        return a+b;
+    };
+    cout<<fun3(10 , 20)<<endl;
+
+    Test t;
+    function<void(Test* , string)> fun4 = &Test::hello;
+    fun4(&t , "hello");
+    
+    return 0;
+}
+```
+
 
 
 ## 三:绑定器和函数对象、lambda表达式
+
+#### 1.绑定器的作用：
+
+bind1st：operator()的第一个形参变量绑定成一个确定的值
+		bind2nd：operator()的第二个形参变量绑定成一个确定的值
+
+绑定器加上二元函数对象可以转化为一元函数对象
+
+```c++
+#include <iostream>
+#include <memory>
+#include <vector>
+#include <algorithm>
+#include <ctime>
+#include <functional>
+using namespace std;
+
+int main()
+{
+
+    vector<int> v;
+    srand(time(NULL));
+    for(int i=0;i<20;i++)
+    {
+        v.push_back(rand() % 100 + 1);
+    }
+
+    for(auto i : v)
+    {
+        cout<<i <<" ";
+    }
+    cout<<endl;
+    sort(v.begin() , v.end());
+
+    for(auto i : v)
+    {
+        cout<<i <<" ";
+    }
+    cout<<endl;
+
+    //二元函数对象
+    sort(v.begin() , v.end() , greater<int>());
+
+    for(auto i : v)
+    {
+        cout<<i <<" ";
+    }
+    cout<<endl;
+
+    //如果我想要找第一个小于70的数
+    auto it = find_if(v.begin() , v.end() , bind1st(greater<int>() , 70));
+    if(it != v.end())
+    {
+        cout<<*it<<endl;
+    }
+    return 0;
+}
+```
+
+#### 2.bind绑定器和find_if内部实现:
+
+```c++
+#include <iostream>
+#include <vector>
+#include <algorithm> // 包含 find_if
+
+using namespace std;
+
+// ==========================================
+// 第一层：底层真正干活的“绑定器类”模板
+// 它负责存储绑定的值和比较器，并重载 () 运算符
+// ==========================================
+template <typename Compare, typename T>
+class MyBinder1st {
+private:
+    Compare op; // 存比较器（例如 less<int>）
+    T value;    // 存绑定的固定值（例如 10）
+
+public:
+    // 构造函数：把传进来的实参存到成员变量里
+    MyBinder1st(Compare comp, T val) : op(comp), value(val) {}
+
+    // ⭐️ 这就是你问的那个括号重载运算符！
+    // 它的返回值才是 bool。当 find_if 传入元素时调用。
+    bool operator()(const T& arg) const {
+        // 这里的 op 就是 less，等价于执行 less()(value, arg)
+        // 即判断 10 < 当前元素 是否成立
+        return op(value, arg); 
+    }
+};
+
+// ==========================================
+// 第二层：你截图里的那个函数模板（工厂函数）
+// 它的作用是帮你省去手动写模板参数 `<Compare, T>` 的麻烦
+// ==========================================
+template <typename Compare, typename T>
+MyBinder1st<Compare, T> mybind1st(Compare comp, const T& val) {
+    // 注意：这里 return 的是一个【对象】，不是 bool！
+    // 它利用类型推导，打包生成了一个 MyBinder1st 对象
+    return MyBinder1st<Compare, T>(comp, val);
+}
+
+int main() {
+    vector<int> v = {5, 15, 20, 8, 30};
+
+    // 1. 调用工厂函数 mybind1st
+    // 此时 comp 推导为 less<int>，val 推导为 int (10)
+    // mybind1st 返回了一个装好 10 和 less 的 MyBinder1st 对象
+    auto binder_obj = mybind1st(less<int>(), 10);
+
+    // 2. 把这个对象交给 find_if
+    // find_if 内部会遍历 v，把每个元素传给 binder_obj()
+    auto it = find_if(v.begin(), v.end(), binder_obj);
+
+    // 3. 检查结果
+    if (it != v.end()) {
+        cout << "找到了第一个大于 10 的元素: " << *it << endl; 
+        // 应该输出 15
+    } else {
+        cout << "没找到" << endl;
+    }
+
+    return 0;
+}
+```
+
+
 
 ## 四:C++11内容汇总、多线程应用实践
 
