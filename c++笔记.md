@@ -2917,7 +2917,7 @@ int main()
 auto_ptr:C++库里面		（不推荐）
 		C++11新标准:
 		scoped_ptr:没有提供右值拷贝构造函数和赋值重载函数
-		unique_ptr:提供了优质拷贝构造函数和赋值重载函数
+		unique_ptr:提供了右值拷贝构造函数和赋值重载函数
 
 #### 3.带引用计数的智能指针
 
@@ -3256,68 +3256,7 @@ int main()
 }
 ```
 
-#### 3.functional的应用：
 
-Function 这个类型就是可以把见过的函数类型保存起来
-
-它与那个函数指针的区别就是，它不只局限于普通的函数，还有一些类的函数
-
-1. **普通全局函数**
-2. **类的非静态成员函数**
-3. **类的静态成员函数**
-4. **函数对象（仿函数）**：就是重载了 `operator()` 的类的实例。
-5. **Lambda 表达式**（现代 C++ 最常用的）。
-
-```c++
-#include <iostream>
-#include <memory>
-#include <vector>
-#include <algorithm>
-#include <ctime>
-#include <functional>
-#include <string>
-using namespace std;
-
-void hello1()
-{
-    cout<<"hello c++"<<endl;
-}
-
-void hello2(string str)
-{
-    cout<<str<<endl;
-}
-
-class Test
-{
-public:
-    void hello(string str)
-    {
-        cout<<str<<endl;
-    }
-};
-
-int main()
-{
-
-    function<void()> fun1 = hello1;
-    fun1();
-
-    function<void(string)> fun2 = hello2;
-    fun2("hello java");
-
-    function<int(int , int)> fun3 = [](int a ,int b)->int{
-        return a+b;
-    };
-    cout<<fun3(10 , 20)<<endl;
-
-    Test t;
-    function<void(Test* , string)> fun4 = &Test::hello;
-    fun4(&t , "hello");
-    
-    return 0;
-}
-```
 
 
 
@@ -3448,11 +3387,1236 @@ int main() {
 }
 ```
 
+#### 3.function的应用：
+
+Function 这个类型就是可以把见过的函数类型保存起来
+
+它与那个函数指针的区别就是，它不只局限于普通的函数，还有一些类的函数
+
+1. **普通全局函数**
+2. **类的非静态成员函数**
+3. **类的静态成员函数**
+4. **函数对象（仿函数）**：就是重载了 `operator()` 的类的实例。
+5. **Lambda 表达式**（现代 C++ 最常用的）。
+
+```c++
+#include <iostream>
+#include <memory>
+#include <vector>
+#include <algorithm>
+#include <ctime>
+#include <functional>
+#include <string>
+using namespace std;
+
+void hello1()
+{
+    cout<<"hello c++"<<endl;
+}
+
+void hello2(string str)
+{
+    cout<<str<<endl;
+}
+
+class Test
+{
+public:
+    void hello(string str)
+    {
+        cout<<str<<endl;
+    }
+};
+
+int main()
+{
+
+    function<void()> fun1 = hello1;
+    fun1();
+
+    function<void(string)> fun2 = hello2;
+    fun2("hello java");
+
+    function<int(int , int)> fun3 = [](int a ,int b)->int{
+        return a+b;
+    }; 
+    cout<<fun3(10 , 20)<<endl;
+
+    Test t;
+    function<void(Test* , string)> fun4 = &Test::hello;
+    fun4(&t , "hello");
+    
+    return 0;
+}
+```
+
+
+
+#### 4.模板的完全特例化和部分特例化:
+
+```C++
+#include <iostream>
+#include <memory>
+#include <vector>
+#include <algorithm>
+#include <ctime>
+#include <functional>
+#include <string>
+using namespace std;
+
+
+template<class T>
+class Vector
+{
+public:
+    Vector()
+    {
+        cout<<"call Vector template init"<<endl;
+    }
+};
+
+//模板完全特例化
+template<>
+class Vector<char *>
+{
+public:
+    Vector()
+    {
+        cout<<"call Vector(char *) init"<<endl;
+    }
+};
+
+//模版部分特例化
+template<class Ty>
+class Vector<Ty *>
+{
+public:
+    Vector()
+    {
+        cout<<"call Vector<Ty *> init"<<endl;
+    }
+};
+
+int sum(int a , int b)
+{
+    return a + b;
+}
+int main()
+{
+    int(* func)(int , int) = sum;
+    cout<<func(10 , 20);
+
+    typedef int FUNC1 (int , int);
+    FUNC1 *func1 = sum;
+    cout<<(*func1)(30 , 20)<<endl;
+    return 0;
+}
+```
+
+#### 5.function的实现：
+
+```c++
+#include <iostream>
+#include <memory>
+#include <vector>
+#include <algorithm>
+#include <ctime>
+#include <typeinfo.h>
+#include <functional>
+#include <string>
+using namespace std;
+
+void hello(string str)
+{
+    cout<<str<<endl;
+}
+int sum(int a , int b)
+{
+    return a+b;
+}
+
+template<class T>
+class MyFunction
+{
+
+};
+
+template<class R , class... A>
+class MyFunction<R(A...)>
+{
+public:
+    using PFUNC = R(*)(A...);
+    MyFunction(PFUNC pfunc) : _pfunc(pfunc)
+    {
+
+    }
+    R operator()(A... arg)
+    {
+        return _pfunc(arg...);
+    }
+private:
+    PFUNC _pfunc;
+};
+
+int main()
+{
+    MyFunction<void(string)> fun1(hello);
+    fun1("hello world");
+    MyFunction<int(int , int)> fun2(sum);
+    cout<<fun2(10 , 20)<<endl;
+    return 0;
+}
+```
+
+#### 6.function和bind的应用：
+
+```c++
+#include <iostream>
+#include <memory>
+#include <vector>
+#include <algorithm>
+#include <functional>
+#include <string>
+#include <thread>
+using namespace std;
+
+class Thread
+{
+public:
+    Thread(function<void()> func) : _func(func)
+    {
+
+    }
+    thread start()
+    {
+        thread t(_func);
+        return t;
+    }
+private:
+    function<void()> _func;
+};
+
+class ThreadPool
+{
+public:
+    ThreadPool()
+    {
+
+    }
+    ~ThreadPool()
+    {
+        for(int i=0;i<_pool.size();i++)
+        {
+            delete _pool[i];
+        }
+    }
+
+    void startpool(int size)
+    {
+
+        for(int i=0;i<size;i++)
+        {
+            _pool.push_back(new Thread(bind(&ThreadPool::runInThread
+                    , this , i)));
+        }
+
+        for(int i=0;i<size;i++)
+        {
+            _handler.push_back(_pool[i]->start());
+        }
+
+        for(thread &t : _handler)
+        {
+            t.join();
+        }
+    }
+private:
+    vector<Thread*> _pool;
+    vector<thread> _handler;
+    //把成员函数当做线程函数
+    void runInThread(int id)
+    {
+        cout<<"runInThread id:"<<id<<endl; 
+    }
+};
+
+int main()
+{
+    ThreadPool pool;
+    pool.startpool(10);
+    return 0;
+}
+```
+
+#### 7.lambda表达式：
+
+函数对象的缺点：
+
+使用泛型算法的时候，参数的传递
+
+比较性质或者那些自定义操作
+
+像优先队列需要传一些大根堆、小根堆
+
+这样会造成资源的浪费
+
+lambda表达式的语法:
+		\[捕获外部变量](形参列表)->返回值(操作代码)；
+		如果lambda表达式的返回值不需要， 那么退回值"可以省略的
+
+\[捕获外部变量]
+
+[] : 表示不捕获任何外部变量
+
+[=] : 以传值的方式捕获外部所有变量
+
+[&]：以传引用的方式捕获外部的所有变量
+		[this]：捕获外部的this指针
+		[=，&a]：以传值的方式捕获外部的所有变量，但是a变量以传引用的方式捕获
+		[a，b]：以值传递的方式捕获外部变量a和b
+		[a, &b]：a以值传递捕获，b以传引用的方式捕获
+
+```c++
+#include <iostream>
+#include <memory>
+#include <vector>
+#include <algorithm>
+#include <ctime>
+#include <typeinfo.h>
+#include <functional>
+#include <string>
+using namespace std;
+int main()
+{
+    auto func1 = []()->void{
+        cout<<"hello world"<<endl;
+    };
+    func1();
+
+    auto func2 = [](int a , int b)->int{
+        return a+b;
+    };
+    cout<<func2(10 , 20)<<endl;
+
+    vector<int> v1;
+    for(int i=0;i<20;i++)
+    {
+        v1.push_back(rand() % 100 + 1);
+    }
+    for(int i : v1)
+    {
+        cout<<i<<" ";
+    }
+
+    cout<<endl;
+    auto it = find_if(v1.begin() , v1.end() , [](int a)->bool{
+        return a < 65;
+    });
+    if(it != v1.end())
+    {
+        v1.insert(it , 65);
+    }
+
+    for_each(v1.begin() , v1.end() , [](int a){
+        cout<<a<<" ";
+    });
+
+    return 0;
+} 
+```
+
+```c++
+int main()
+{
+    map<int , function<int(int , int)>> calculateMap;
+    calculateMap[1] = [](int a , int b)->int{
+        return a + b;
+    };
+    calculateMap[2] = [](int a , int b)->int{
+        return a - b;
+    };
+    calculateMap[3] = [](int a , int b)->int{
+        return a * b;
+    };
+    calculateMap[4] = [](int a , int b)->int{
+        return a / b;
+    };
+
+    int ret;
+    while(cin>>ret)
+    {
+        cout<<"10+20 = "<<calculateMap[ret](10 , 20)<<endl;
+    }
+    return 0;
+} 
+```
+
+```c++
+#include <iostream>
+#include <memory>
+#include <vector>
+#include <algorithm>
+#include <ctime>
+#include <typeinfo.h>
+#include <functional>
+#include <string>
+#include <map>
+#include <queue>
+using namespace std;
+
+class Data
+{
+public:
+    Data(int ma , int mb) : _ma(ma) , _mb(mb)
+    {
+
+    }
+    int _ma;
+    int _mb;
+};
+int main()
+{
+    using FUNC = function<bool(Data &, Data &)>;
+    priority_queue<Data , vector<Data> , FUNC> 
+    pq([](Data &p1 , Data &p2)->bool
+    {
+        return p1._ma > p2._ma;
+    });
+
+
+    pq.push(Data(10,20));
+    pq.push(Data(20,20));
+    pq.push(Data(20,10));
+
+    while(!pq.empty())
+    {
+        cout<<pq.top()._ma<<" "<<pq.top()._mb<<endl;;
+        pq.pop();
+    }
+    return 0;
+} 
+```
+
 
 
 ## 四:C++11内容汇总、多线程应用实践
 
+### 一.c++标准相关的内容 总结一下
+
+#### 1.关键字和语法：
+
+auto:可以根据右值推导出来左值类型，左边变量的类型也就已知了，方便简化代码
+
+nullptr:给指针专门用的，能够与整数进行区别
+
+foreach:可以遍历容器,数组等
+
+for(auto i : container)			==>底层就是用指针或者迭代器来实现的
+
+{
+
+}
+
+右值引用：move移动语义函数和forward类型完美转发函数
+
+模版新特性：typename... A 表示可变参
+
+#### 2.绑定器和函数对象
+
+function:函数对象
+
+bind:绑定器
+
+lambda表达式
+
+#### 3.智能指针：
+
+shared_ptr 和 weak_ptr
+
+#### 4.容器：
+
+set和map 红黑树 O（logn）
+
+unordered_set和unordered_map 哈希表		O（1）
+
+### 二.c++语言级别的多线程编程：
+
+#### 1.thread基本：
+
+1.怎么创建启动一个线程?
+			std::thread定义一个线程对象，传入线程所需要的线程函数和参数，线程自动开启
+		2.子线程如何结束?
+			子线程函数运行完成，线程就结束了
+		3.主线程如何处理子线程?
+			join
+			detach
+
+#### 2.thread模拟车站三个买票窗口：
+
+```c++
+#include <iostream>
+#include <thread>
+#include <list>
+#include <mutex>
+using namespace std;
+
+int ticketcount = 50;
+std::mutex m;
+
+void sellTicket(int index)
+{
+    while(1)
+    {
+        {
+            //虽然这个锁是智能解锁，但是它还必须规范它的作用域
+            //所以我们运用了更方便的unique_mutex
+            //std::lock_guard<std::mutex> lock(m);
+            //这个锁的好处就是可以自己手动地上锁和解锁
+            std::unique_lock<std::mutex> lock(m);
+            //m.lock();
+            if(ticketcount > 0)
+            {
+                cout<<"窗口"<<index<<"卖出了第"<<ticketcount<<"张票"<<endl;
+                ticketcount--;
+                //m.unlock();
+            }
+            else
+            {
+                //m.unlock();
+                break;
+            }
+            lock.unlock();
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+
+    return;
+}
+
+int main()
+{
+    std::list<std::thread> tlist;
+    for(int i = 1;i <= 3;i++)
+    {
+        tlist.push_back(std::thread(sellTicket , i));
+    }
+
+    for(auto &i : tlist)
+    {
+        i.join();
+    }
+    cout<<"买票结束"<<endl;
+    return 0;
+}
+```
+
+#### 3.c++线程间的同步通信机制：
+
+多线程编程两个问题：
+		1.线程间的互斥
+			竟态条件  =》 临界区代码段   =》 保证原子操作  =》互斥锁mutex     轻量级的无锁实现CAS
+			strace ./a.out mutex => pthread mutex_t
+		2.线程间的同步通信
+
+Thread 这个线程是不可拷贝的，它里面的拷贝构造函数和复制重载函数 delete 掉了
+
+生产者消费者线程模型
+
+```c++
+#include <iostream>
+#include <thread>
+#include <queue>
+#include <mutex>
+#include <condition_variable>
+using namespace std;
+
+std::mutex m;       //定义互斥锁
+std::condition_variable cv;     //定义条件变量
+
+class Queue
+{
+public:
+    void put(int val)
+    {
+        {
+            //std::lock_guard<std::mutex> guard(m);
+            unique_lock<std::mutex> lock(m);
+            while(!q.empty())
+            {
+                cv.wait(lock);
+            }
+            q.push(val);
+        }
+        cv.notify_all();        //通知其他线程
+        cout<<"生产者生产了"<<val<<endl;
+    }
+    int get()
+    {
+        int i;
+        {
+            //std::lock_guard<std::mutex> guard(m);
+            unique_lock<std::mutex> lock(m);
+            while(q.empty())
+            {
+                cv.wait(lock);
+            }
+            i = q.front();
+            q.pop();
+        }
+        cv.notify_all();        //通知生产者生产
+        cout<<"消费者消费了"<<i<<endl;
+        return i;
+    }
+private:
+    queue<int> q;
+};
+
+void producer(Queue *q)
+{
+    for(int i = 1 ; i <= 10 ;i++)
+    {
+        q->put(i);
+        std::this_thread::sleep_for(std::chrono::microseconds(100));
+    }
+}
+
+void consumer(Queue *q)
+{
+    for(int i = 1 ; i <= 10 ;i++)
+    {
+        q->get();
+        std::this_thread::sleep_for(std::chrono::microseconds(100));
+    }
+}
+
+int main()
+{
+    Queue que;      //两个线程共享的队列
+    std::thread t1(producer , &que);
+    std::thread t2(consumer , &que);
+
+    t1.join();
+    t2.join();
+    return 0;
+}
+```
+
+#### 4.unque_lock 和 lock_guard 区别：
+
+unique_lock:不仅可以用于简单的临界区代码段的互斥操作中，还能用在函数调用
+
+lock_guard：不可能用在函数参数传递或返回的过程中，只能用在简单的临界区代码段的互斥操作中
+
+#### 5.基于CAS操作的atomic原子类型：
+
+#include <atomic>
+
+```c++
+#include <iostream>
+#include <thread>
+#include <queue>
+#include <mutex>
+#include <condition_variable>
+#include <list>
+#include <atomic>
+using namespace std;
+
+//不使用缓存
+volatile std::atomic_bool isReady = false;
+volatile std::atomic_int _count  = 0;
+
+void test()
+{
+    while(!isReady)
+    {
+        std::this_thread::yield();      //让出时间片
+    }
+
+    for(int i=0;i<100;i++)
+    {
+        _count++;
+    }
+}
+int main()
+{
+    list<std::thread> l;
+    for(int i=0;i<10;i++)
+    {
+        l.push_back(std::thread(test));
+    }
+
+    std::this_thread::sleep_for(std::chrono::seconds(3));
+    isReady = true;
+
+    for(auto &t : l)
+    {
+        t.join();
+    }
+    cout<<"_count:"<<_count<<endl;
+    return 0;
+}
+```
+
+
+
 ## 五:设计模式
+
+### 创建型模式
+
+#### 1.单例模式：
+
+**饿汉式**：还没有获取到实例对象，实例对象就已经产生了	（线程安全的）
+
+**懒汉式**：唯一的实例对象直到第一次获取它的时候才产生
+
+##### 不安全的懒汉式和安全饿汉式：
+
+```c++
+#include <iostream>
+#include <thread>
+#include <queue>
+#include <list>
+using namespace std;
+
+//懒汉式单例模式
+//这个单例模式不是线程安全的
+//因为在获取唯一实例对象的接口方法中，当一个线程进入了 if 函数里面
+//然后当前线程的CPU时间片到时，切换到下一个线程
+//下一个线程同样也进入了if里面
+class Singleton
+{
+public:
+    static Singleton* getInstance()     //3.获取类的唯一实例对象的接口方法
+    {
+        if(instance == nullptr)
+        {
+            instance = new Singleton();
+        }
+
+        return instance;
+    }
+private:
+    static Singleton *instance;      //2.定义一个唯一的类的实例对象指针
+    Singleton()     //1.构造函数私有化
+    {
+
+    }
+    Singleton(const Singleton &) = delete;
+    Singleton &operator=(const Singleton &) = delete;
+
+};
+
+Singleton *Singleton::instance = nullptr;
+
+int main()
+{
+    Singleton *p1 = Singleton::getInstance();
+    Singleton *p2 = Singleton::getInstance();
+    Singleton *p3 = Singleton::getInstance();
+
+
+    return 0;
+}
+
+//饿汉式单例模式
+/*
+class Singleton
+{
+public:
+    static Singleton* getInstance()     //3.获取类的唯一实例对象的接口方法
+    {
+        return &instance;
+    }
+private:
+    static Singleton instance;      //2.定义一个唯一的类的实例对象
+    Singleton()     //1.构造函数私有化
+    {
+
+    }
+    Singleton(const Singleton &) = delete;
+    Singleton &operator=(const Singleton &) = delete;
+
+};
+
+Singleton Singleton::instance;
+
+int main()
+{
+    Singleton *p1 = Singleton::getInstance();
+    Singleton *p2 = Singleton::getInstance();
+    Singleton *p3 = Singleton::getInstance();
+
+
+    return 0;
+}
+*/
+
+```
+
+##### 线程安全的懒汉式单例模式：
+
+```
+std::mutex m;
+
+class Singleton
+{
+public:
+    static Singleton* getInstance()     //3.获取类的唯一实例对象的接口方法
+    {
+        if(instance == nullptr)
+        {
+            lock_guard<std::mutex> lock(m);
+            if(instance == nullptr)
+                instance = new Singleton();
+        }
+
+        return instance;
+    }
+private:
+    static Singleton *instance;      //2.定义一个唯一的类的实例对象指针
+    Singleton()     //1.构造函数私有化
+    {
+
+    }
+    Singleton(const Singleton &) = delete;
+    Singleton &operator=(const Singleton &) = delete;
+
+};
+```
+
+##### 更为简洁懒汉单例模式：
+
+```c++
+class Singleton
+{
+public:
+    static Singleton* getInstance()     //3.获取类的唯一实例对象的接口方法
+    {
+        //函数静态局部变量的初始化，在汇编指令上已经自动添加线程互斥指令了
+        static Singleton instance;      //2.定义一个唯一的类的实例对象指针
+        return &instance;
+    }
+private:
+    Singleton()     //1.构造函数私有化
+    {
+
+    }
+    Singleton(const Singleton &) = delete;
+    Singleton &operator=(const Singleton &) = delete;
+
+};
+
+
+int main()
+{
+    Singleton *p1 = Singleton::getInstance();
+    Singleton *p2 = Singleton::getInstance();
+    Singleton *p3 = Singleton::getInstance();
+
+
+    return 0;
+}
+```
+
+#### 2.工厂模式：
+
+##### 简单工厂模式：
+
+这个就可以看作是一个很厉害的工厂，也就是什么都会制作的工厂，下面有很多经销商
+
+把对象的创建封装在一个接口函数里面，通过传入不同的标识，返回创建的对象
+		客户不用自己负责new对象，不用了解对象创建的详细过程
+		提供创建对象实例的接口函数不闭合，不能对修改关闭
+
+```c++
+class Car
+{
+public:
+    Car(string name) : _name(name)
+    {
+
+    }
+    virtual void show() = 0;
+protected:
+    string _name;
+};
+
+class Bmw : public Car
+{
+public:
+    Bmw(string name) : Car(name)
+    {
+
+    }
+    void show()
+    {
+        cout<<"获得一辆宝马"<<" "<<_name<<endl;
+    }
+};
+
+class Audi : public Car
+{
+public:
+    Audi(string name) : Car(name)
+    {
+
+    }
+    void show()
+    {
+        cout<<"获得一辆奥迪"<<" "<<_name<<endl;
+    }
+};
+
+enum CarType
+{
+    BMW , AUDI
+};
+class SimpleFactory
+{
+public:
+    Car* createCar(CarType ct)
+    {
+        switch (ct)
+        {
+        case BMW:
+            return new Bmw("X1");
+        case AUDI:
+            return new Audi("A6");
+        default:
+            cerr<<"传入参数不对"<<ct<<endl;
+            break;
+        }
+    }
+};
+
+int main()
+{
+    unique_ptr<SimpleFactory> factory(new SimpleFactory());
+    unique_ptr<Car> p1(factory->createCar(BMW));
+    unique_ptr<Car> p2(factory->createCar(AUDI));
+
+    p1->show();
+    p2->show();
+    return 0;
+}
+```
+
+##### 工厂模式：
+
+这个与简单工厂的区别是，这个工厂模式的实现运用了软件的开闭原则
+
+这个可以看作有一个根工厂，下面有各种车企的总工厂，在车企的总工厂下面又有经销商
+
+**优点**：
+
+1. **符合开闭原则**：新增产品时，只需要增加对应的工厂类，不需要修改原有代码，降低了引入 bug 的风险。
+2. **单一职责**：每个具体工厂只负责生产一种产品。
+3. **解耦**：客户端只依赖抽象工厂和抽象产品接口，不关心具体实现。
+
+**缺点**：
+
+1. **类的数量爆炸**：每增加一个产品，就得增加一个产品类 + 一个工厂类。如果有 100 种车，就会有 100 个工厂类，代码量激增。
+2. **增加了系统的抽象性**：理解起来比简单工厂稍微复杂一点。
+
+```c++
+class Car
+{
+public:
+    Car(string name) : _name(name)
+    {
+
+    }
+    virtual void show() = 0;
+protected:
+    string _name;
+};
+
+class Bmw : public Car
+{
+public:
+    Bmw(string name) : Car(name)
+    {
+
+    }
+    void show()
+    {
+        cout<<"获得一辆宝马"<<" "<<_name<<endl;
+    }
+};
+
+class Audi : public Car
+{
+public:
+    Audi(string name) : Car(name)
+    {
+
+    }
+    void show()
+    {
+        cout<<"获得一辆奥迪"<<" "<<_name<<endl;
+    }
+};
+
+class Factory
+{
+public:
+    virtual Car* createCar(string name) = 0;
+};
+
+class BmwFactory : public Factory
+{
+public:
+    Car* createCar(string name)
+    {
+        return new Bmw(name);
+    }
+};
+
+class AudiFactory : public Factory
+{
+public:
+    Car* createCar(string name)
+    {
+        return new Audi(name);
+    }
+};
+
+int main()
+{
+    unique_ptr<Factory> bmwfty(new BmwFactory());
+    unique_ptr<Factory> audifty(new AudiFactory());
+    unique_ptr<Car> p1(bmwfty->createCar("X8"));
+    unique_ptr<Car> p2(audifty->createCar("A6"));
+    return 0;
+}
+```
+
+##### 抽象工厂模式：
+
+**一次生产一系列的产品**  		产品簇
+
+抽象工厂使得不像工厂模式那样，一个工厂只生产一个产品，而是生产多个产品
+
+**抽象工厂非常适合“产品等级结构稳定，但产品族经常变化”的场景。** 就像汽车（零件种类固定：底盘、发动机、轮胎，但品牌/型号不断推新）。如果零件本身（种类）频繁变动，就不适合用抽象工厂了。
+
+```c++
+//系列产品1
+class Car
+{
+public:
+    Car(string name) : _name(name)
+    {
+
+    }
+    virtual void show() = 0;
+protected:
+    string _name;
+};
+
+class Bmw : public Car
+{
+public:
+    Bmw(string name) : Car(name)
+    {
+
+    }
+    void show()
+    {
+        cout<<"获得一辆宝马"<<" "<<_name<<endl;
+    }
+};
+
+class Audi : public Car
+{
+public:
+    Audi(string name) : Car(name)
+    {
+
+    }
+    void show()
+    {
+        cout<<"获得一辆奥迪"<<" "<<_name<<endl;
+    }
+};
+
+//系列产品2
+class Light
+{
+public:
+    virtual void show() = 0;
+};
+
+class BmwLight : public Light
+{
+public:
+    void show()
+    {
+        cout<<"BMW Light"<<endl;
+    }
+};
+
+class AudiLight : public Light
+{
+public:
+    void show()
+    {
+        cout<<"Audi Light"<<endl;
+    }
+};
+
+class AbstractFactory
+{
+public:
+    virtual Car* createCar(string name) = 0;
+    virtual Light* createCarLight() = 0;
+};
+
+class BmwFactory : public AbstractFactory
+{
+public:
+    Car* createCar(string name)
+    {
+        return new Bmw(name);
+    }
+    Light* createCarLight()
+    {
+        return new BmwLight();
+    }
+};
+
+class AudiFactory : public AbstractFactory
+{
+public:
+    Car* createCar(string name)
+    {
+        return new Audi(name);
+    }
+    Light* createCarLight()
+    {
+        return new AudiLight();
+    }
+};
+
+int main()
+{
+    unique_ptr<AbstractFactory> bmwfty(new BmwFactory());
+    unique_ptr<AbstractFactory> audifty(new AudiFactory());
+    unique_ptr<Car> p1(bmwfty->createCar("X8"));
+    unique_ptr<Light> p3(bmwfty->createCarLight());
+    unique_ptr<Car> p2(audifty->createCar("A6"));
+    unique_ptr<Light> p4(audifty->createCarLight());
+    p1->show();
+    p2->show();
+    p3->show();
+    p4->show();
+    return 0;
+}
+```
+
+### 结构型模式
+
+#### 1.代理模式
+
+![image-20261203210642563](c++笔记.assets/image-20261203210642563-17963032037691.png)
+
+```c++
+#include <iostream>
+#include <thread>
+#include <queue>
+#include <mutex>
+#include <memory>
+#include <list>
+#include <string>
+using namespace std;
+
+//老板类
+class VideoSide
+{
+public:
+    virtual void freeMovie() = 0;
+    virtual void vipMovie() = 0;
+    virtual void ticketMovie() = 0;
+
+    virtual ~VideoSide() = default;
+};
+
+//委托类
+class FixBugSide : public VideoSide
+{
+public:
+    virtual void freeMovie()
+    {
+        cout<<"免费观看电影"<<endl;
+    }
+    virtual void vipMovie()
+    {
+        cout<<"vip观看电影"<<endl;
+    }
+    virtual void ticketMovie()
+    {
+        cout<<"用券观看电影"<<endl;
+    }
+};
+
+//代理类
+class FreeVideoSiteProxy : public VideoSide
+{
+public:
+    FreeVideoSiteProxy() { pVideo = new FixBugSide; }
+    ~FreeVideoSiteProxy() { delete pVideo;}
+    virtual void freeMovie()
+    {
+        pVideo->freeMovie();
+    }
+    virtual void vipMovie()
+    {
+        cout<<"权限不足"<<endl;
+    }
+    virtual void ticketMovie()
+    {
+        cout<<"权限不足"<<endl;
+    }
+private:
+    VideoSide *pVideo;
+};
+
+class VipVideoSiteProxy : public VideoSide
+{
+public:
+    VipVideoSiteProxy() { pVideo = new FixBugSide; }
+    ~VipVideoSiteProxy() { delete pVideo;}
+    virtual void freeMovie()
+    {
+        pVideo->freeMovie();
+    }
+    virtual void vipMovie()
+    {
+        pVideo->vipMovie();
+    }
+    virtual void ticketMovie()
+    {
+        cout<<"权限不足"<<endl;
+    }
+private:
+    VideoSide *pVideo;
+};
+
+int main()
+{
+    //客户直接访问代理对象
+    unique_ptr<VideoSide> v(new FreeVideoSiteProxy());
+    v->freeMovie();
+    v->vipMovie();
+    unique_ptr<VideoSide> v1(new VipVideoSiteProxy());
+    v1->freeMovie();
+    v1->vipMovie();
+    return 0;
+}
+```
+
+#### 2.装饰器模式
+
+
 
 ## 六:面向对象编程实践 
 
