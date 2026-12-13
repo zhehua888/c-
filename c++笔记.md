@@ -1801,7 +1801,7 @@ int main()
 
 
 
-一个类里面定义了虚函数，那么编译阶段，编译器给这个类类型产生一个唯一的vftab1e虚函数
+一个类里面定义了虚函数，那么编译阶段，编译器给这个类类型产生一个唯一的vftable虚函数
 		表，虚函数表中主要存储的内容就是RTTI指针（类型字符串）和虚函数的地址。 当程序运行时，每一张		虚函数表都会加载到内存的rodata区
 
 总结二:
@@ -2107,7 +2107,7 @@ cl 源文件名 /d1reportSingleClassLayout类名   		查看类的结构
  int a= (int)b;
 		const_cast ：去掉（指针或引用）常量属性的一个类型转换
 		static_cast：提供编译器认为安全的类型转换（没有任何联系的类型之间的转换就被否定了)
-		reinterpret_cast:类似于c风格的强制类型转换
+		reinterpret_cast:类似于c风格的强制类型转换 
 		dynamic_cast：主要用在继承结构中，可以支持RTTI类型识别的上下转换
 
 ```c++
@@ -3256,9 +3256,24 @@ int main()
 }
 ```
 
+#### 6.用make_shared替换shared_ptr：
 
+![image-20261205164054852](c++笔记.assets/image-20261205164054852-17964600564512.png)
 
+![image-20261205164402265](c++笔记.assets/image-20261205164402265-17964602435423.png)
 
+优点：
+
+1.内存的分配效率变高了，因为它把 new 出来的资源和强弱指针的引用计数合并到一起了
+
+2.防止资源泄露的风险：
+		因为在原本的 shared_ptr 中，new 出来的资源和强弱指针引用计数是分开创建的，有可能会出现一方成		功一方失败，从而导致资源泄露。而 make_shared 是两者同时创建的，则不会导致资源泄露。
+
+缺点：
+
+1.make_shared 无法自定义删除器，也就是说，如果该指针指向的是一个文件资源，则无法释放
+
+2.会导致资源的延迟释放   因为 new 出来的资源和强弱指针的引用计数是在一块内存中，会导致当强指针的引用计数从 1 减为 0 时，会把二者的内存全部释放，但此时 weak（即弱指针）的引用计数尚未减为 0，会导致内存无法归还操作系统，也就是说内存会被延迟释放
 
 ## 三:绑定器和函数对象、lambda表达式
 
@@ -3839,6 +3854,207 @@ set和map 红黑树 O（logn）
 
 unordered_set和unordered_map 哈希表		O（1）
 
+#### 5.emplace容器剖析：
+
+```c++
+#include <iostream>
+#include <thread>
+#include <queue>
+#include <mutex>
+#include <memory>
+#include <list>
+#include <unordered_map>
+#include <string>
+using namespace std;
+
+
+class Test
+{
+public:
+    Test(int a)
+    {
+        cout<<"Test(int)"<<endl;
+    }
+    Test(int a , int b) 
+    {
+        cout<<"Test(int,int)"<<endl;
+    }
+    Test(const Test&) 
+    {
+        cout<<"Test(const int &)"<<endl;
+    }
+    Test(Test &&)
+    {
+        cout<<"Test(Test &&)"<<endl;
+    }
+    ~Test()
+    {
+        cout<<"~Test()"<<endl;
+    }
+};
+
+int main()
+{
+    Test t1(10);
+    vector<Test> v;
+    v.reserve(100);
+
+    cout<<"============"<<endl;
+    //直接插入已构造好的对象   无区别
+    v.push_back(t1);
+    v.emplace_back(t1);
+    cout<<"============"<<endl;
+    
+    //直接插入临时对象  无区别
+    v.push_back(Test(20));
+    v.emplace_back(Test(20));
+    cout<<"============"<<endl;
+
+    //给emplace 传入 test 对象构造所需要的参数，直接在容器底层构造对象即可
+    v.emplace_back(20);
+    v.emplace_back(20,20);
+    cout<<"============"<<endl;
+
+    return 0;
+}
+```
+
+```c++
+#include <iostream>
+#include <thread>
+#include <queue>
+#include <mutex>
+#include <memory>
+#include <list>
+#include <unordered_map>
+#include <string>
+using namespace std;
+
+class Test
+{
+public:
+    Test(int a)
+    {
+        cout<<"Test(int)"<<endl;
+    }
+    Test(int a , int b) 
+    {
+        cout<<"Test(int,int)"<<endl;
+    }
+    Test(const Test&) 
+    {
+        cout<<"Test(const int &)"<<endl;
+    }
+    Test(Test &&)
+    {
+        cout<<"Test(Test &&)"<<endl;
+    }
+    ~Test()
+    {
+        cout<<"~Test()"<<endl;
+    }
+};
+
+//实现一下容器的空间配置器
+template<class T>
+struct MyAllocate
+{
+    T *allocate(size_t size)
+    {
+        return (T*)malloc(size * sizeof(T));
+    }
+    void deallocate(T *ptr)
+    {
+        free(ptr);
+    }
+    template<class... Type>
+    void construct(T *ptr , Type&&... args)
+    {
+        new (ptr) T(std::forward<Type>(args)...);
+    }
+    void destory(T *ptr)
+    {
+        ptr->~T();
+    }
+
+};
+
+template<class T , class Alloc = MyAllocate<T>>
+class Vector
+{
+public:
+    Vector() : _vec(nullptr) , _size(0) , _index(0) {}
+    //预留空间 ， 使用空间配置器
+    void reserve(size_t size)
+    {
+        _vec = _allocate.allocate(size);
+        _size = size;
+    } 
+    //push_back
+    template<class Type>
+    void push_back(Type&& val)
+    {
+        _allocate.construct(_vec + _index , std::forward<Type>(val));
+        _index++;
+    }
+
+    //!!! 引用折叠，然后可变参   arg 既可以是左值也可以是右值
+    //当arg的类型是type&的时候，左值引用加右值引用折叠成左值引用
+    //当arg类型是type / type&& 时，右值+右值=右值
+    template<class... Type>
+    void emplace_back(Type&&... args)
+    {
+        //不管是左值引用还是右值引用变量，它本身都是一个左值。
+        //在传递的过程中，你必须保证它的原始状态是不变的，
+        //也就是说需要用到类型完美转发 forward
+        _allocate.construct(_vec + _index , std::forward<Type>(args)...);
+        _index++;
+    }
+    ~Vector()
+    {
+        for(int i = 0 ; i < _index ; i++)
+        {
+            _allocate.destory(_vec + i);
+        }
+
+        if(_vec) _allocate.deallocate(_vec);
+        _vec = nullptr;
+    }
+private:
+    T* _vec;
+    int _size;
+    int _index;
+    Alloc _allocate;
+};
+
+int main()
+{
+    Test t1(10);
+    vector<Test> v;
+    v.reserve(100);
+
+    cout<<"============"<<endl;
+    //直接插入已构造好的对象   无区别
+    v.push_back(t1);
+    v.emplace_back(t1);
+    cout<<"============"<<endl;
+    
+    //直接插入临时对象  无区别
+    v.push_back(Test(20));
+    v.emplace_back(Test(20));
+    cout<<"============"<<endl;
+
+    //给emplace 传入 test 对象构造所需要的参数，直接在容器底层构造对象即可
+    v.emplace_back(20);
+    v.emplace_back(20,20);
+    cout<<"============"<<endl;
+
+    return 0;
+}
+```
+
+
+
 ### 二.c++语言级别的多线程编程：
 
 #### 1.thread基本：
@@ -4001,7 +4217,7 @@ int main()
 }
 ```
 
-#### 4.unque_lock 和 lock_guard 区别：
+#### 4.unique_lock 和 lock_guard 区别：
 
 unique_lock:不仅可以用于简单的临界区代码段的互斥操作中，还能用在函数调用
 
@@ -4062,6 +4278,8 @@ int main()
 ## 五:设计模式
 
 ### 创建型模式
+
+如何**创建对象**，把对象的实例化过程与使用解耦
 
 #### 1.单例模式：
 
@@ -4515,6 +4733,8 @@ int main()
 
 ### 结构型模式
 
+如何**组合类和对象**形成更大的结构
+
 #### 1.代理模式
 
 ![image-20261203210642563](c++笔记.assets/image-20261203210642563-17963032037691.png)
@@ -4615,6 +4835,341 @@ int main()
 ```
 
 #### 2.装饰器模式
+
+如果给每一个类型添加大致相同的功能，则如下图一样，每一个类要添加两个子类，那总共要添加 6 个		子类
+
+![装饰器思想](c++笔记.assets/image-20261204154003005-17963700785261.png)
+
+改进后：在另一个抽象类中添加额外的功能，而不在原来的类中添加，这样达到了软件开发的开闭原则
+
+![image-20261205114336240](c++笔记.assets/image-20261205114336240-17964422179961.png)
+
+```c++
+#include <iostream>
+#include <thread>
+#include <queue>
+#include <mutex>
+#include <memory>
+#include <list>
+#include <string>
+using namespace std;
+
+class Car 
+{
+public:
+    virtual void show() = 0;
+    virtual ~Car() = default;
+};
+
+class BMW : public Car
+{
+public:
+    void show()
+    {
+        cout<<"这是宝马，基本配置有："<<endl;
+    }
+};
+
+class Audi : public Car
+{
+public:
+    void show()
+    {
+        cout<<"这是奥迪，基本配置有："<<endl;
+    }
+};
+
+class Benz : public Car
+{
+public:
+    void show()
+    {
+        cout<<"这是奔驰，基本配置有："<<endl;
+    }
+};
+
+//装饰器的基类
+class CarDecorator : public Car
+{
+public:
+    CarDecorator(Car *pcar) : _pcar(pcar)
+    {
+
+    }
+protected:
+    Car *_pcar;
+};
+
+class ConstantDecorator01 : public CarDecorator
+{
+public:
+    ConstantDecorator01(Car* pcar) : CarDecorator(pcar) {}
+    void show()
+    {
+        _pcar->show();
+        cout<<"定速巡航,"<<endl;
+    }
+};
+
+class ConstantDecorator02 : public CarDecorator
+{
+public:
+    ConstantDecorator02(Car* pcar) : CarDecorator(pcar) {}
+    void show()
+    {
+        _pcar->show();
+        cout<<"自动刹车,"<<endl;
+    }
+};
+
+class ConstantDecorator03 : public CarDecorator
+{
+public:
+    ConstantDecorator03(Car* pcar) : CarDecorator(pcar) {}
+    void show()
+    {
+        _pcar->show();
+        cout<<"车道偏离,"<<endl;
+    }
+};
+
+
+int main()
+{
+    Car* car = new BMW();                       // BMW 对象: vptr → BMW虚表[0]=BMW::show
+    Car* d1  = new ConstantDecorator01(car);    // 01 对象:  vptr → 01虚表[0]=01::show
+    Car* d2  = new ConstantDecorator02(d1);     // 02 对象:  vptr → 02虚表[0]=02::show
+    Car* d3  = new ConstantDecorator03(d2);     // 03 对象:  vptr → 03虚表[0]=03::show
+
+    d3->show();
+
+    delete d3;
+    delete d2;
+    delete d1;
+    delete car;
+    
+    return 0;
+}
+```
+
+#### 3.适配器模式：
+
+```c++
+#include <iostream>
+#include <thread>
+#include <queue>
+#include <mutex>
+#include <memory>
+#include <list>
+#include <string>
+using namespace std;
+
+//电脑  --》  投影仪
+
+class VGA
+{
+public:
+    virtual void play() = 0;
+};
+
+//投影类
+class TV01 : public VGA
+{
+public:
+    void play()
+    {
+        cout<<"通过VGA接口连接投影仪,进行视频播放"<<endl;
+    }
+};
+
+//电脑类
+class Computer
+{
+public:
+    void playVideo(VGA *pvga)
+    {
+        pvga->play();
+    }
+};
+
+/*
+方法1：换一个支持HDMI接口的电脑，这个就叫代码重构
+方法2：买一个转换头（适配器），能够把VGA信号转成HDMI信号，这个叫添加适配器类
+*/
+
+//情景：进了一批新的投影仪，但是新的投影仪都是只支持HDMI接口
+class HDMI
+{
+public:
+    virtual void play() = 0;
+};
+
+class TV02 : public HDMI
+{
+public: 
+    void play()
+    {
+        cout << "通过HDMI接口连    接投影仪，进行视频播放"<< endl;
+    }
+
+};
+
+class VGAtoHDMIAdapter : public VGA 
+{
+public:
+    VGAtoHDMIAdapter(HDMI * Hdmi) : _pHdmi(Hdmi) {}
+    void play()
+    {
+        _pHdmi->play();
+    }
+private:
+    HDMI *_pHdmi;
+};
+
+int main()
+{
+    Computer *p;
+    p->playVideo(new VGAtoHDMIAdapter(new TV02()));
+    return 0;
+}
+```
+
+### 行为型模式：
+
+主要关注的是对象之间的通信
+
+#### 1.观察者模式
+
+观察者-监听者模式（发布订阅模式）主要关注的是对象的一对多的关系，也就是说多个对象都依赖于一个对象，当该对象的状态发生改变时，其他对象都能收到相应的通知
+
+```c++
+#include <iostream>
+#include <thread>
+#include <queue>
+#include <mutex>
+#include <memory>
+#include <list>
+#include <unordered_map>
+#include <string>
+using namespace std;
+
+
+//一组数据(数据对象) ===>>   曲线图(对象1)/柱状图(对象2)/圆饼图(对象3)
+//当数据对象发生改变时，对象1、对象2、对象3应该收到相应的通知
+
+//观察者抽象类
+class Observer
+{
+public:
+    virtual void handle(int msgid) = 0;
+};
+
+class Observer1 : public Observer
+{
+public:
+    void handle(int msgid)
+    {
+        switch (msgid)
+        {
+        case 1:
+            cout<<"Observer recv 1 msg"<<endl;
+            break;
+        case 2:
+            cout<<"Observer recv 2 msg"<<endl;
+            break;
+        default:
+            cout<<"bserver recv unkonw msg"<<endl;
+            break;
+        }
+    }
+};
+
+class Observer2 : public Observer
+{
+public:
+    void handle(int msgid)
+    {
+        switch (msgid)
+        {
+        case 2:
+            cout<<"Observer recv 2 msg"<<endl;
+            break;
+        case 3:
+            cout<<"Observer recv 3 msg"<<endl;
+            break;
+        default:
+            cout<<"bserver recv unkonw msg"<<endl;
+            break;
+        }
+    }
+};
+
+class Observer3 : public Observer
+{
+public:
+    void handle(int msgid)
+    {
+        switch (msgid)
+        {
+        case 1:
+            cout<<"Observer recv 1 msg"<<endl;
+            break;
+        case 2:
+            cout<<"Observer recv 2 msg"<<endl;
+            break;
+        case 3:
+            cout<<"Observer recv 3 msg"<<endl;
+            break;
+        default:
+            cout<<"bserver recv unkonw msg"<<endl;
+            break;
+        }
+    }
+};
+
+class Subject
+{
+public:
+    void addObserver(Observer *obser , int msgid)
+    {
+        _map[msgid].push_back(obser);
+    }
+
+    //当主题进行改变时，通知相应的观察者对象处理事件
+    void dispatch(int msgid)
+    {
+        auto it = _map.find(msgid);
+        if(it != _map.end())
+        {
+            for(Observer *pObser : it->second)
+            {
+                pObser->handle(msgid);
+            }
+        }
+    }
+private:
+    unordered_map<int , list<Observer *>> _map;
+};
+
+int main()
+{
+    Subject subjuct;
+    Observer1 *p1 = new Observer1();
+    Observer2 *p2 = new Observer2();
+    Observer3 *p3 = new Observer3();
+
+    subjuct.addObserver(p1,1);
+    subjuct.addObserver(p1,2);
+    subjuct.addObserver(p2,2);
+    subjuct.addObserver(p2,3);
+    subjuct.addObserver(p3,1);
+    subjuct.addObserver(p3,2);
+    subjuct.addObserver(p3,3);
+
+    subjuct.dispatch(3);
+    return 0;
+}
+```
 
 
 
